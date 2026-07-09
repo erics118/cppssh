@@ -2,9 +2,11 @@
 
 #include <libssh/libssh.h>
 
+#include <format>
 #include <istream>
 #include <optional>
 #include <ostream>
+#include <print>
 #include <string>
 #include <string_view>
 
@@ -27,6 +29,27 @@ class Session {
     std::istream& in() { return in_; }
     std::ostream& out() { return out_; }
     std::ostream& err() { return err_; }
+
+    // std::print-style wrappers
+    template <class... Args>
+    void print(std::format_string<Args...> fmt, Args&&... args) {
+        std::print(out_, fmt, std::forward<Args>(args)...);
+    }
+    template <class... Args>
+    void println(std::format_string<Args...> fmt, Args&&... args) {
+        std::println(out_, fmt, std::forward<Args>(args)...);
+    }
+    void println() { std::println(out_); }
+
+    template <class... Args>
+    void eprint(std::format_string<Args...> fmt, Args&&... args) {
+        std::print(err_, fmt, std::forward<Args>(args)...);
+    }
+    template <class... Args>
+    void eprintln(std::format_string<Args...> fmt, Args&&... args) {
+        std::println(err_, fmt, std::forward<Args>(args)...);
+    }
+    void eprintln() { std::println(err_); }
 
    private:
     ssh_channel channel_;
