@@ -8,7 +8,7 @@ Session::Session(
     ssh_channel channel, std::string command, std::optional<PublicKey> key)
     : channel_(channel),
       command_(std::move(command)),
-      key_(std::move(key)),
+      key_(key),
       in_buf_(channel),
       out_buf_(channel, false),
       err_buf_(channel, true),

@@ -2,7 +2,10 @@
 
 #include <libssh/libssh.h>
 
+#include <optional>
 #include <string>
+
+#include "cppssh/handles.hpp"
 
 namespace cppssh {
 
@@ -11,21 +14,20 @@ namespace cppssh {
 class HostKey {
    public:
     explicit HostKey(const std::string& path);
-    ~HostKey();
+    ~HostKey() = default;
 
     HostKey(const HostKey&) = delete;
     HostKey& operator=(const HostKey&) = delete;
     HostKey(HostKey&&) = delete;
     HostKey& operator=(HostKey&&) = delete;
 
-    ssh_key get() const { return key_; }
+    [[nodiscard]] ssh_key get() const { return key_.get(); }
 
    private:
-    ssh_key key_ = nullptr;
+    KeyHandle key_;
 };
 
-}  // namespace cppssh
+// derives a public key from a private key and exports it as OpenSSH base64
+std::optional<std::string> public_key_base64(ssh_key privkey);
 
-// helper that derives public key from public key and exports it as openssh
-// base64 called needsd to free *out with ssh_string_free_char
-int ssh_pki_export_privkey_to_pubkey_base64_helper(ssh_key privkey, char** out);
+}  // namespace cppssh

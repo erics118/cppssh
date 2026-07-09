@@ -17,13 +17,11 @@ TEST_CASE("host key is generated when missing and stable across loads") {
     cppssh::HostKey k2(path.string());
 
     // same key should have same public-key base64
-    char* b1 = nullptr;
-    char* b2 = nullptr;
-    REQUIRE(ssh_pki_export_privkey_to_pubkey_base64_helper(k1.get(), &b1) == 0);
-    REQUIRE(ssh_pki_export_privkey_to_pubkey_base64_helper(k2.get(), &b2) == 0);
-    CHECK(std::string(b1) == std::string(b2));
-    ssh_string_free_char(b1);
-    ssh_string_free_char(b2);
+    auto b1 = cppssh::public_key_base64(k1.get());
+    auto b2 = cppssh::public_key_base64(k2.get());
+    REQUIRE(b1.has_value());
+    REQUIRE(b2.has_value());
+    CHECK(*b1 == *b2);
 
     std::filesystem::remove(path);
 }

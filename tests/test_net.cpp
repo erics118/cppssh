@@ -18,17 +18,15 @@ TEST_CASE("listen on :0 picks a real port and accepts a connection") {
     CHECK(port > 0);
 
     // connect a raw client socket
-    int c = ::socket(AF_INET, SOCK_STREAM, 0);
-    REQUIRE(c >= 0);
+    cppssh::FdHandle c(::socket(AF_INET, SOCK_STREAM, 0));
+    REQUIRE(c);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port));
     ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-    REQUIRE(
-        ::connect(c, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    REQUIRE(::connect(c.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr))
+            == 0);
 
-    int fd = ln.accept();
-    CHECK(fd >= 0);
-    ::close(fd);
-    ::close(c);
+    auto fd = ln.accept();
+    REQUIRE(fd.has_value());
 }

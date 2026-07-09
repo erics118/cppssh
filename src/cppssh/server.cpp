@@ -1,8 +1,8 @@
 #include "cppssh/server.hpp"
 
 #include <libssh/callbacks.h>
-#include <unistd.h>
 
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -13,21 +13,19 @@ namespace cppssh {
 Server::Server(std::string host_key_path)
     : host_key_path_(std::move(host_key_path)), host_key_(host_key_path_) {
     ssh_init();
-    bind_ = ssh_bind_new();
+    bind_.reset(ssh_bind_new());
     if (!bind_) throw ssh_error("ssh_bind_new failed");
 
     // IMPORT_KEY takes ownership of the key, so we han it a dup
     // HostKey maintains ownership of the original
+    KeyHandle imported_key(ssh_key_dup(host_key_.get()));
     if (ssh_bind_options_set(
-            bind_, SSH_BIND_OPTIONS_IMPORT_KEY, ssh_key_dup(host_key_.get()))
+            bind_.get(), SSH_BIND_OPTIONS_IMPORT_KEY, imported_key.get())
         != SSH_OK) {
         throw ssh_error(
-            std::string("set host key failed: ") + ssh_get_error(bind_));
+            std::string("set host key failed: ") + ssh_get_error(bind_.get()));
     }
-}
-
-Server::~Server() {
-    if (bind_) ssh_bind_free(bind_);
+    imported_key.release();
 }
 
 void Server::listen(std::string_view addr) {
@@ -45,9 +43,9 @@ void Server::stop() {
 void Server::serve() {
     running_ = true;
     while (running_) {
-        int fd = listener_->accept(100);  // poll timeout so stop() is noticed
-        if (fd < 0) continue;             // timeout or error: re-check running_
-        std::thread(&Server::handle_connection, this, fd).detach();
+        auto fd = listener_->accept(100);  // poll timeout so stop() is noticed
+        if (!fd) continue;  // timeout or error: re-check running_
+        std::thread(&Server::handle_connection, this, fd->release()).detach();
     }
 }
 
@@ -59,130 +57,115 @@ void Server::listen_and_serve(std::string_view addr) {
 namespace {
 
 // blocking auth loop
-// returns true when authenticated, false when errors
-bool do_auth(ssh_session session, Server& srv, ssh_key* out_key) {
+// returns nullopt on error/auth failure
+std::optional<KeyHandle> do_auth(ssh_session session, Server& srv) {
     for (;;) {
-        ssh_message msg = ssh_message_get(session);
-        if (!msg) return false;
+        MessageHandle msg(ssh_message_get(session));
+        if (!msg) return std::nullopt;
 
-        if (ssh_message_type(msg) != SSH_REQUEST_AUTH) {
-            ssh_message_reply_default(msg);
-            ssh_message_free(msg);
+        if (ssh_message_type(msg.get()) != SSH_REQUEST_AUTH) {
+            ssh_message_reply_default(msg.get());
             continue;
         }
 
-        int sub = ssh_message_subtype(msg);
+        int sub = ssh_message_subtype(msg.get());
         if (sub == SSH_AUTH_METHOD_NONE && srv.allow_keyless) {
-            ssh_message_auth_reply_success(msg, 0);
-            ssh_message_free(msg);
-            return true;
+            ssh_message_auth_reply_success(msg.get(), 0);
+            return KeyHandle{};
         }
         if (sub == SSH_AUTH_METHOD_PUBLICKEY && srv.public_key_handler) {
-            ssh_key key = ssh_message_auth_pubkey(msg);
+            ssh_key key = ssh_message_auth_pubkey(msg.get());
             PublicKey pk(key);
             if (!srv.public_key_handler(pk)) {
                 ssh_message_auth_set_methods(
-                    msg, SSH_AUTH_METHOD_PUBLICKEY
-                             | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0));
-                ssh_message_reply_default(msg);
-                ssh_message_free(msg);
+                    msg.get(),
+                    SSH_AUTH_METHOD_PUBLICKEY
+                        | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0));
+                ssh_message_reply_default(msg.get());
                 continue;
             }
-            if (ssh_message_auth_publickey_state(msg)
+            if (ssh_message_auth_publickey_state(msg.get())
                 == SSH_PUBLICKEY_STATE_NONE) {
                 // probe: tell the client this key is acceptable, ask it to sign
-                ssh_message_auth_reply_pk_ok_simple(msg);
-                ssh_message_free(msg);
+                ssh_message_auth_reply_pk_ok_simple(msg.get());
                 continue;
             }
             // signed and valid
-            *out_key = ssh_key_dup(key);
-            ssh_message_auth_reply_success(msg, 0);
-            ssh_message_free(msg);
-            return true;
+            KeyHandle accepted_key(ssh_key_dup(key));
+            if (!accepted_key) {
+                return std::nullopt;
+            }
+            ssh_message_auth_reply_success(msg.get(), 0);
+            return accepted_key;
         }
 
         ssh_message_auth_set_methods(
-            msg, (srv.public_key_handler ? SSH_AUTH_METHOD_PUBLICKEY : 0)
-                     | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0));
-        ssh_message_reply_default(msg);
-        ssh_message_free(msg);
+            msg.get(), (srv.public_key_handler ? SSH_AUTH_METHOD_PUBLICKEY : 0)
+                           | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0));
+        ssh_message_reply_default(msg.get());
     }
 }
 
 // wait for a session-channel open
-ssh_channel get_channel(ssh_session session) {
+ChannelHandle get_channel(ssh_session session) {
     for (;;) {
-        ssh_message msg = ssh_message_get(session);
-        if (!msg) return nullptr;
-        if (ssh_message_type(msg) == SSH_REQUEST_CHANNEL_OPEN
-            && ssh_message_subtype(msg) == SSH_CHANNEL_SESSION) {
+        MessageHandle msg(ssh_message_get(session));
+        if (!msg) return ChannelHandle{};
+        if (ssh_message_type(msg.get()) == SSH_REQUEST_CHANNEL_OPEN
+            && ssh_message_subtype(msg.get()) == SSH_CHANNEL_SESSION) {
             ssh_channel chan =
-                ssh_message_channel_request_open_reply_accept(msg);
-            ssh_message_free(msg);
-            return chan;
+                ssh_message_channel_request_open_reply_accept(msg.get());
+            return ChannelHandle(chan);
         }
-        ssh_message_reply_default(msg);
-        ssh_message_free(msg);
+        ssh_message_reply_default(msg.get());
     }
 }
 
 // wait for an exec request on the channel
-std::string get_exec(ssh_session session) {
+std::optional<std::string> get_exec(ssh_session session) {
     for (;;) {
-        ssh_message msg = ssh_message_get(session);
-        if (!msg) return {};
-        if (ssh_message_type(msg) == SSH_REQUEST_CHANNEL
-            && ssh_message_subtype(msg) == SSH_CHANNEL_REQUEST_EXEC) {
-            std::string cmd = ssh_message_channel_request_command(msg);
-            ssh_message_channel_request_reply_success(msg);
-            ssh_message_free(msg);
+        MessageHandle msg(ssh_message_get(session));
+        if (!msg) return std::nullopt;
+        if (ssh_message_type(msg.get()) == SSH_REQUEST_CHANNEL
+            && ssh_message_subtype(msg.get()) == SSH_CHANNEL_REQUEST_EXEC) {
+            std::string cmd = ssh_message_channel_request_command(msg.get());
+            ssh_message_channel_request_reply_success(msg.get());
             return cmd;
         }
-        ssh_message_reply_default(msg);
-        ssh_message_free(msg);
+        ssh_message_reply_default(msg.get());
     }
 }
 
 }  // namespace
 
 void Server::handle_connection(int fd) {
-    ssh_session session = ssh_new();
-    if (!session) {
-        ::close(fd);
+    FdHandle client_fd(fd);
+    SessionHandle session(ssh_new());
+    if (!session) return;
+
+    if (ssh_bind_accept_fd(bind_.get(), session.get(), client_fd.get())
+        != SSH_OK) {
         return;
     }
+    if (ssh_handle_key_exchange(session.get()) != SSH_OK) return;
+    auto auth_key = do_auth(session.get(), *this);
+    if (!auth_key) return;
+    KeyHandle accepted_key = std::move(*auth_key);
 
-    ssh_key accepted_key = nullptr;
-    ssh_channel channel = nullptr;
-
-    if (ssh_bind_accept_fd(bind_, session, fd) != SSH_OK) goto cleanup;
-    if (ssh_handle_key_exchange(session) != SSH_OK) goto cleanup;
-    if (!do_auth(session, *this, &accepted_key)) goto cleanup;
-
-    channel = get_channel(session);
-    if (!channel) goto cleanup;
+    ChannelHandle channel = get_channel(session.get());
+    if (!channel) return;
 
     {
-        std::string cmd = get_exec(session);
-        if (cmd.empty()) goto cleanup;
+        auto cmd = get_exec(session.get());
+        if (!cmd) return;
 
         std::optional<PublicKey> key;
-        if (accepted_key) key.emplace(accepted_key);
+        if (accepted_key) key.emplace(accepted_key.get());
 
-        Session s(channel, cmd, key);
+        Session s(channel.get(), *cmd, key);
         if (handler) handler(s);
         s.exit(0);
     }
-
-cleanup:
-    if (channel) {
-        ssh_channel_free(channel);
-    }
-    if (accepted_key) ssh_key_free(accepted_key);
-    ssh_disconnect(session);
-    ssh_free(session);
-    ::close(fd);
 }
 
 }  // namespace cppssh

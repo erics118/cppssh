@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 #include <libssh/libssh.h>
 
+#include <cppssh/handles.hpp>
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
@@ -19,20 +20,12 @@ inline std::filesystem::path temp_path(const std::string& stem) {
     return p;
 }
 
-// RAII of a keypair so it automatically frees
-struct Key {
+// a freshly generated ed25519 keypair
+inline cppssh::KeyHandle make_key() {
     ssh_key k = nullptr;
-    Key() {
-        REQUIRE(
-            ssh_pki_generate_key(SSH_KEYTYPE_ED25519, nullptr, &k) == SSH_OK);
-    }
-    ~Key() {
-        if (k) ssh_key_free(k);
-    }
-    Key(const Key&) = delete;
-    Key& operator=(const Key&) = delete;
-    operator ssh_key() const { return k; }
-};
+    REQUIRE(ssh_pki_generate_key(SSH_KEYTYPE_ED25519, nullptr, &k) == SSH_OK);
+    return cppssh::KeyHandle(k);
+}
 
 // result of running one exec against a server
 struct ExecResult {
@@ -45,62 +38,53 @@ struct ExecResult {
 // runs command, sends std_in data, and collects stdout, stderr, and exit status
 inline std::optional<ExecResult> run_exec(int port, const std::string& command,
     const std::string& stdin_data = "", ssh_key privkey = nullptr) {
-    ssh_session s = ssh_new();
+    cppssh::SessionHandle s(ssh_new());
     if (!s) return std::nullopt;
 
-    ssh_options_set(s, SSH_OPTIONS_HOST, "127.0.0.1");
+    ssh_options_set(s.get(), SSH_OPTIONS_HOST, "127.0.0.1");
     unsigned int p = static_cast<unsigned int>(port);
-    ssh_options_set(s, SSH_OPTIONS_PORT, &p);
+    ssh_options_set(s.get(), SSH_OPTIONS_PORT, &p);
+
     int no = 0;
-    ssh_options_set(s, SSH_OPTIONS_STRICTHOSTKEYCHECK, &no);
-    ssh_options_set(s, SSH_OPTIONS_USER, "pipe");
+    ssh_options_set(s.get(), SSH_OPTIONS_STRICTHOSTKEYCHECK, &no);
+    ssh_options_set(s.get(), SSH_OPTIONS_USER, "pipe");
 
-    auto fail = [&](std::optional<ExecResult> r) {
-        ssh_disconnect(s);
-        ssh_free(s);
-        return r;
-    };
+    if (ssh_connect(s.get()) != SSH_OK) return std::nullopt;
 
-    if (ssh_connect(s) != SSH_OK) return fail(std::nullopt);
+    int auth = privkey ? ssh_userauth_publickey(s.get(), nullptr, privkey)
+                       : ssh_userauth_none(s.get(), nullptr);
+    if (auth != SSH_AUTH_SUCCESS) return std::nullopt;
 
-    int auth = privkey ? ssh_userauth_publickey(s, nullptr, privkey)
-                       : ssh_userauth_none(s, nullptr);
-    if (auth != SSH_AUTH_SUCCESS) return fail(std::nullopt);
-
-    ssh_channel c = ssh_channel_new(s);
-    if (!c || ssh_channel_open_session(c) != SSH_OK) return fail(std::nullopt);
-    if (ssh_channel_request_exec(c, command.c_str()) != SSH_OK) {
-        ssh_channel_free(c);
-        return fail(std::nullopt);
+    cppssh::ChannelHandle c(ssh_channel_new(s.get()));
+    if (!c || ssh_channel_open_session(c.get()) != SSH_OK) return std::nullopt;
+    if (ssh_channel_request_exec(c.get(), command.c_str()) != SSH_OK) {
+        return std::nullopt;
     }
 
     if (!stdin_data.empty()) {
-        ssh_channel_write(c, stdin_data.data(), stdin_data.size());
+        ssh_channel_write(c.get(), stdin_data.data(), stdin_data.size());
     }
-    ssh_channel_send_eof(c);
+    ssh_channel_send_eof(c.get());
 
     ExecResult res;
     char buf[4096];
     for (;;) {
-        int n = ssh_channel_read(c, buf, sizeof(buf), 0);  // stdout
+        int n = ssh_channel_read(c.get(), buf, sizeof(buf), 0);  // stdout
         if (n > 0) {
             res.stdout_data.append(buf, static_cast<size_t>(n));
             continue;
         }
-        int e = ssh_channel_read(c, buf, sizeof(buf), 1);  // stderr
+        int e = ssh_channel_read(c.get(), buf, sizeof(buf), 1);  // stderr
         if (e > 0) {
             res.stderr_data.append(buf, static_cast<size_t>(e));
             continue;
         }
-        if (ssh_channel_is_eof(c)) break;
+        if (ssh_channel_is_eof(c.get())) break;
         if (n < 0 || e < 0) break;
     }
 
-    ssh_channel_get_exit_state(c, &res.exit_state, nullptr, nullptr);
-    ssh_channel_close(c);
-    ssh_channel_free(c);
-    ssh_disconnect(s);
-    ssh_free(s);
+    ssh_channel_get_exit_state(c.get(), &res.exit_state, nullptr, nullptr);
+    ssh_channel_close(c.get());
     return res;
 }
 

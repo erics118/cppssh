@@ -7,7 +7,7 @@ int main() {
     cppssh::Server server("./echo_host_key");
     server.allow_keyless = true;
     server.handler = [](cppssh::Session& s) {
-        s.out() << "you ran:" << s.command();
+        s.out() << "you ran: " << s.command();
         s.out() << "\n";
         s.out().flush();
         s.exit(0);

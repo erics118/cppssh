@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include "cppssh/handles.hpp"
 #include "cppssh/host_key.hpp"
 #include "cppssh/net.hpp"
 #include "cppssh/public_key.hpp"
@@ -20,7 +21,7 @@ namespace cppssh {
 class Server {
    public:
     explicit Server(std::string host_key_path);
-    ~Server();
+    ~Server() = default;
 
     Server(const Server&) = delete;
     Server& operator=(const Server&) = delete;
@@ -55,7 +56,7 @@ class Server {
 
     std::string host_key_path_;
     HostKey host_key_;
-    ssh_bind bind_ = nullptr;
+    BindHandle bind_;
     std::unique_ptr<Listener> listener_;
     std::atomic<bool> running_{false};
 };

@@ -23,10 +23,10 @@ TEST_CASE("public key is accepted and its fingerprint reaches the handler") {
     std::thread th([&] { server.serve(); });
 
     // client key + its expected fingerprint
-    test::Key client_key;
-    std::string want_fp = cppssh::PublicKey(client_key).fingerprint();
+    auto client_key = test::make_key();
+    std::string want_fp = cppssh::PublicKey(client_key.get()).fingerprint();
 
-    auto r = test::run_exec(port, "pub secret", "", client_key);
+    auto r = test::run_exec(port, "pub secret", "", client_key.get());
     REQUIRE(r.has_value());
     CHECK(r->exit_state == 0);
     CHECK(seen_fp == want_fp);
@@ -46,8 +46,8 @@ TEST_CASE("rejected key with keyless disabled cannot connect") {
     int port = server.bound_port();
     std::thread th([&] { server.serve(); });
 
-    test::Key client_key;
-    auto r = test::run_exec(port, "pub secret", "", client_key);
+    auto client_key = test::make_key();
+    auto r = test::run_exec(port, "pub secret", "", client_key.get());
 
     // auth failed, so nullopt
     CHECK_FALSE(r.has_value());
