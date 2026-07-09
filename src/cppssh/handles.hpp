@@ -63,7 +63,7 @@ class BindHandle {
 
     ssh_bind release() { return std::exchange(bind_, nullptr); }
     void reset(ssh_bind bind = nullptr) {
-        if (bind_) ssh_bind_free(bind_);
+        if (bind_ != nullptr) ssh_bind_free(bind_);
         bind_ = bind;
     }
 
@@ -95,7 +95,7 @@ class SessionHandle {
 
     ssh_session release() { return std::exchange(session_, nullptr); }
     void reset(ssh_session session = nullptr) {
-        if (session_) {
+        if (session_ != nullptr) {
             ssh_disconnect(session_);
             ssh_free(session_);
         }
@@ -130,7 +130,7 @@ class ChannelHandle {
 
     ssh_channel release() { return std::exchange(channel_, nullptr); }
     void reset(ssh_channel channel = nullptr) {
-        if (channel_) ssh_channel_free(channel_);
+        if (channel_ != nullptr) ssh_channel_free(channel_);
         channel_ = channel;
     }
 
@@ -162,7 +162,7 @@ class KeyHandle {
 
     ssh_key release() { return std::exchange(key_, nullptr); }
     void reset(ssh_key key = nullptr) {
-        if (key_) ssh_key_free(key_);
+        if (key_ != nullptr) ssh_key_free(key_);
         key_ = key;
     }
 
@@ -194,7 +194,7 @@ class MessageHandle {
 
     ssh_message release() { return std::exchange(message_, nullptr); }
     void reset(ssh_message message = nullptr) {
-        if (message_) ssh_message_free(message_);
+        if (message_ != nullptr) ssh_message_free(message_);
         message_ = message;
     }
 

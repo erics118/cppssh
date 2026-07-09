@@ -30,13 +30,13 @@ if(BUILD_TESTING)
     find_package(doctest REQUIRED)
     add_executable(cppssh-tests
         tests/main.cpp
-        tests/test_smoke.cpp
-        tests/test_net.cpp
+        tests/test_auth.cpp
+        tests/test_error.cpp
         tests/test_host_key.cpp
+        tests/test_io.cpp
+        tests/test_net.cpp
         tests/test_public_key.cpp
         tests/test_session.cpp
-        tests/test_io.cpp
-        tests/test_auth.cpp
     )
     target_link_libraries(cppssh-tests PRIVATE
         cppssh-lib

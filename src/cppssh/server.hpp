@@ -29,12 +29,15 @@ class Server {
     Server& operator=(Server&&) = delete;
 
     // called once per offered public key; return true to accept it for auth
+    // NOLINTNEXTLINE(*-non-private-member-variables-in-classes)
     std::function<bool(const PublicKey&)> public_key_handler;
 
     // allow clients that present no key
+    // NOLINTNEXTLINE(*-non-private-member-variables-in-classes)
     bool allow_keyless = false;
 
     // invoked on the session's own thread once auth and exec succeed
+    // NOLINTNEXTLINE(*-non-private-member-variables-in-classes)
     std::function<void(Session&)> handler;
 
     // bind + listen; sets bound_port()

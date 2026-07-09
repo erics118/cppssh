@@ -13,7 +13,7 @@ std::string PublicKey::fingerprint() const {
     }
     char* fp = ssh_get_fingerprint_hash(SSH_PUBLICKEY_HASH_SHA256, hash, hlen);
     ssh_clean_pubkey_hash(&hash);
-    if (!fp) throw ssh_error("failed to format fingerprint");
+    if (fp == nullptr) throw ssh_error("failed to format fingerprint");
     std::string out(fp);
     ssh_string_free_char(fp);
     return out;

@@ -77,10 +77,10 @@ std::optional<KeyHandle> do_auth(ssh_session session, Server& srv) {
             ssh_key key = ssh_message_auth_pubkey(msg.get());
             PublicKey pk(key);
             if (!srv.public_key_handler(pk)) {
-                ssh_message_auth_set_methods(
-                    msg.get(),
-                    SSH_AUTH_METHOD_PUBLICKEY
-                        | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0));
+                ssh_message_auth_set_methods(msg.get(),
+                    static_cast<int>(
+                        SSH_AUTH_METHOD_PUBLICKEY
+                        | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0u)));
                 ssh_message_reply_default(msg.get());
                 continue;
             }
@@ -99,9 +99,10 @@ std::optional<KeyHandle> do_auth(ssh_session session, Server& srv) {
             return accepted_key;
         }
 
-        ssh_message_auth_set_methods(
-            msg.get(), (srv.public_key_handler ? SSH_AUTH_METHOD_PUBLICKEY : 0)
-                           | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0));
+        ssh_message_auth_set_methods(msg.get(),
+            static_cast<int>(
+                (srv.public_key_handler ? SSH_AUTH_METHOD_PUBLICKEY : 0u)
+                | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0u)));
         ssh_message_reply_default(msg.get());
     }
 }

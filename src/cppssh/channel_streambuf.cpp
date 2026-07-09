@@ -12,7 +12,7 @@ std::streambuf::int_type ChannelInBuf::underflow() {
 
     // EOF or error
     if (n <= 0) return traits_type::eof();
-
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     setg(buf_.data(), buf_.data(), buf_.data() + n);
 
     return traits_type::to_int_type(*gptr());

@@ -43,6 +43,7 @@ Listener::Listener(std::string_view addr) {
     if (::inet_pton(AF_INET, host.c_str(), &sa.sin_addr) != 1) {
         throw ssh_error("invalid bind host");
     }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     if (::bind(fd_.get(), reinterpret_cast<sockaddr*>(&sa), sizeof(sa)) != 0) {
         throw ssh_error("bind() failed");
     }
@@ -52,6 +53,7 @@ Listener::Listener(std::string_view addr) {
 
     sockaddr_in bound{};
     socklen_t len = sizeof(bound);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
     if (::getsockname(fd_.get(), reinterpret_cast<sockaddr*>(&bound), &len)
         != 0) {
         throw ssh_error("getsockname() failed");
