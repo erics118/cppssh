@@ -7,7 +7,9 @@
 #include "support.hpp"
 
 TEST_CASE("host key is generated when missing and stable across loads") {
-    auto path = test::temp_path("hostkey");
+    test::TempPath path{"hostkey"};
+
+    // ensure file does not already exist
     std::filesystem::remove(path);
 
     cppssh::HostKey k1(path.string());
@@ -22,6 +24,4 @@ TEST_CASE("host key is generated when missing and stable across loads") {
     REQUIRE(b1.has_value());
     REQUIRE(b2.has_value());
     CHECK(*b1 == *b2);
-
-    std::filesystem::remove(path);
 }

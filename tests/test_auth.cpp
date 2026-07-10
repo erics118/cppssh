@@ -9,7 +9,7 @@
 #include "support.hpp"
 
 TEST_CASE("public key is accepted and its fingerprint reaches the handler") {
-    auto keypath = test::temp_path("authkey");
+    test::TempPath keypath{"authkey"};
     cppssh::Server server(keypath.string());
     server.public_key_handler = [](const cppssh::PublicKey&) { return true; };
 
@@ -20,7 +20,7 @@ TEST_CASE("public key is accepted and its fingerprint reaches the handler") {
     };
     server.listen("127.0.0.1:0");
     int port = server.bound_port();
-    std::thread th([&] { server.serve(); });
+    std::jthread th([&](std::stop_token token) { server.serve(token); });
 
     // client key + its expected fingerprint
     auto client_key = test::make_key();
@@ -30,29 +30,21 @@ TEST_CASE("public key is accepted and its fingerprint reaches the handler") {
     REQUIRE(r.has_value());
     CHECK(r->exit_state == 0);
     CHECK(seen_fp == want_fp);
-
-    server.stop();
-    th.join();
-    std::filesystem::remove(keypath);
 }
 
 TEST_CASE("rejected key with keyless disabled cannot connect") {
-    auto keypath = test::temp_path("rejkey");
+    test::TempPath keypath{"rejkey"};
     cppssh::Server server(keypath.string());
     server.public_key_handler = [](const cppssh::PublicKey&) { return false; };
     server.allow_keyless = false;
     server.handler = [](cppssh::Session& s) { s.exit(0); };
     server.listen("127.0.0.1:0");
     int port = server.bound_port();
-    std::thread th([&] { server.serve(); });
+    std::jthread th([&](std::stop_token token) { server.serve(token); });
 
     auto client_key = test::make_key();
     auto r = test::run_exec(port, "pub secret", "", client_key.get());
 
     // auth failed, so nullopt
     CHECK_FALSE(r.has_value());
-
-    server.stop();
-    th.join();
-    std::filesystem::remove(keypath);
 }

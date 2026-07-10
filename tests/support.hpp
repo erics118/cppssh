@@ -11,6 +11,8 @@
 
 namespace test {
 
+namespace {
+
 // a unique temp path that does not yet exist; caller creates/removes
 inline std::filesystem::path temp_path(const std::string& stem) {
     auto dir = std::filesystem::temp_directory_path();
@@ -19,6 +21,33 @@ inline std::filesystem::path temp_path(const std::string& stem) {
                + std::to_string(std::rand()));
     return p;
 }
+
+}  // namespace
+
+// RAII wrapper for a temp path that is removed on destruction
+class TempPath {
+   private:
+    std::filesystem::path path;
+
+   public:
+    TempPath(const std::string& stem) : path(temp_path(stem)) {}
+    ~TempPath() {
+        // doesn't throw
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+
+    TempPath(const TempPath&) = delete;
+    TempPath& operator=(const TempPath&) = delete;
+    TempPath(TempPath&&) = default;
+    TempPath& operator=(TempPath&&) = default;
+
+    // to string function
+    [[nodiscard]] std::string string() const { return path.string(); }
+
+    // convert to path overload
+    operator const std::filesystem::path&() const { return path; }
+};
 
 // a freshly generated ed25519 keypair
 inline cppssh::KeyHandle make_key() {
