@@ -43,7 +43,7 @@ class Server {
     // bind + listen; sets bound_port()
     void listen(std::string_view addr);
 
-    uint16_t bound_port() const;
+    [[nodiscard]] uint16_t bound_port() const;
 
     // blocking accept loop, runs until stop()
     void serve();

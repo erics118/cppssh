@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 #include "cppssh/error.hpp"
@@ -42,8 +43,8 @@ void cb_close(ssh_session /*s*/, ssh_channel /*c*/, void* u) {
 // self-pipe woke the pump. all we need to do is drain the pipe so dopoll
 // doesn't spin
 int cb_wake(socket_t fd, int /*revents*/, void* /*u*/) {
-    char b[64];
-    while (::read(fd, b, sizeof(b)) > 0) {
+    std::array<char, 64> b{};
+    while (::read(fd, b.data(), sizeof(b)) > 0) {
         // empty
     }
     return 0;
@@ -54,10 +55,11 @@ int cb_wake(socket_t fd, int /*revents*/, void* /*u*/) {
 Connection::Connection(SessionHandle session, ChannelHandle channel)
     : session_(std::move(session)), channel_(std::move(channel)) {
     // the pipe is only used as a wakeup signal. we don't care about the data
-    int fds[2];
-    if (::pipe(fds) != 0) throw ssh_error("pipe() failed");
+    std::array<int, 2> fds{};
+    if (::pipe(fds.data()) != 0) throw ssh_error("pipe() failed");
 
     // so cb_wake's drain loop isn't blocking
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
     ::fcntl(fds[0], F_SETFL, O_NONBLOCK);
     wake_r_.reset(fds[0]);
     wake_w_.reset(fds[1]);

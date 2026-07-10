@@ -17,7 +17,7 @@ Server::Server(std::string host_key_path)
     bind_.reset(ssh_bind_new());
     if (!bind_) throw ssh_error("ssh_bind_new failed");
 
-    // IMPORT_KEY takes ownership of the key, so we han it a dup
+    // IMPORT_KEY takes ownership of the key, so we hand it a dup
     // HostKey maintains ownership of the original
     KeyHandle imported_key(ssh_key_dup(host_key_.get()));
     if (ssh_bind_options_set(
@@ -70,6 +70,53 @@ void Server::listen_and_serve(std::string_view addr) {
 
 namespace {
 
+enum class AuthDecision : uint8_t { cont, accepted, failed };
+
+struct AuthResult {
+    AuthDecision decision;
+    KeyHandle key;
+};
+
+int auth_methods(const Server& srv) {
+    return static_cast<int>(
+        (srv.public_key_handler ? SSH_AUTH_METHOD_PUBLICKEY : 0u)
+        | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0u));
+}
+
+void reject_auth(ssh_message msg, const Server& srv) {
+    ssh_message_auth_set_methods(msg, auth_methods(srv));
+    ssh_message_reply_default(msg);
+}
+
+AuthResult accept_keyless(ssh_message msg) {
+    ssh_message_auth_reply_success(msg, 0);
+    return {AuthDecision::accepted, KeyHandle{}};
+}
+
+AuthResult handle_public_key_auth(ssh_message msg, Server& srv) {
+    ssh_key key = ssh_message_auth_pubkey(msg);
+    PublicKey pk(key);
+    if (!srv.public_key_handler(pk)) {
+        reject_auth(msg, srv);
+        return {AuthDecision::cont, KeyHandle{}};
+    }
+
+    if (ssh_message_auth_publickey_state(msg) == SSH_PUBLICKEY_STATE_NONE) {
+        // probe: tell the client this key is acceptable, ask it to sign
+        ssh_message_auth_reply_pk_ok_simple(msg);
+        return {AuthDecision::cont, KeyHandle{}};
+    }
+
+    // signed and valid
+    KeyHandle accepted_key(ssh_key_dup(key));
+    if (!accepted_key) {
+        return {AuthDecision::failed, KeyHandle{}};
+    }
+
+    ssh_message_auth_reply_success(msg, 0);
+    return {AuthDecision::accepted, std::move(accepted_key)};
+}
+
 // blocking auth loop
 // returns nullopt on error/auth failure
 std::optional<KeyHandle> do_auth(ssh_session session, Server& srv) {
@@ -83,41 +130,21 @@ std::optional<KeyHandle> do_auth(ssh_session session, Server& srv) {
         }
 
         int sub = ssh_message_subtype(msg.get());
+        AuthResult result{AuthDecision::cont, KeyHandle{}};
         if (sub == SSH_AUTH_METHOD_NONE && srv.allow_keyless) {
-            ssh_message_auth_reply_success(msg.get(), 0);
-            return KeyHandle{};
-        }
-        if (sub == SSH_AUTH_METHOD_PUBLICKEY && srv.public_key_handler) {
-            ssh_key key = ssh_message_auth_pubkey(msg.get());
-            PublicKey pk(key);
-            if (!srv.public_key_handler(pk)) {
-                ssh_message_auth_set_methods(msg.get(),
-                    static_cast<int>(
-                        SSH_AUTH_METHOD_PUBLICKEY
-                        | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0u)));
-                ssh_message_reply_default(msg.get());
-                continue;
-            }
-            if (ssh_message_auth_publickey_state(msg.get())
-                == SSH_PUBLICKEY_STATE_NONE) {
-                // probe: tell the client this key is acceptable, ask it to sign
-                ssh_message_auth_reply_pk_ok_simple(msg.get());
-                continue;
-            }
-            // signed and valid
-            KeyHandle accepted_key(ssh_key_dup(key));
-            if (!accepted_key) {
-                return std::nullopt;
-            }
-            ssh_message_auth_reply_success(msg.get(), 0);
-            return accepted_key;
+            result = accept_keyless(msg.get());
+        } else if (sub == SSH_AUTH_METHOD_PUBLICKEY && srv.public_key_handler) {
+            result = handle_public_key_auth(msg.get(), srv);
+        } else {
+            reject_auth(msg.get(), srv);
         }
 
-        ssh_message_auth_set_methods(msg.get(),
-            static_cast<int>(
-                (srv.public_key_handler ? SSH_AUTH_METHOD_PUBLICKEY : 0u)
-                | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0u)));
-        ssh_message_reply_default(msg.get());
+        if (result.decision == AuthDecision::accepted) {
+            return std::move(result.key);
+        }
+        if (result.decision == AuthDecision::failed) {
+            return std::nullopt;
+        }
     }
 }
 

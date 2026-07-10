@@ -9,7 +9,7 @@ build build_type="Debug": (configure build_type)
     cmake --build ./build
 
 clean:
-    rm -rf build
+    rm -rf ./build
 
 test build_type="Debug": (build build_type)
     ctest --test-dir ./build --output-on-failure
