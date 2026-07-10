@@ -58,7 +58,7 @@ class Connection {
     void mark_hangup();
 
    private:
-    void drain_out();
+    bool drain_out();
     void wake();
 
     SessionHandle session_;

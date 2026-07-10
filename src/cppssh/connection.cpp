@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
+#include <string_view>
 
 #include "cppssh/error.hpp"
 
@@ -50,6 +52,35 @@ int cb_wake(socket_t fd, int /*revents*/, void* /*u*/) {
     return 0;
 }
 
+// set a file descriptor to non-blocking mode, throwing on error
+void set_nonblocking(int fd) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    int flags = ::fcntl(fd, F_GETFL, 0);
+    if (flags == -1) throw ssh_error("fcntl(F_GETFL) failed");
+
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+    if (::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+        throw ssh_error("fcntl(F_SETFL) failed");
+    }
+}
+
+// write all bytes in data to the channel, returning false on error
+bool write_all(ssh_channel channel, std::string_view data, bool is_stderr) {
+    while (!data.empty()) {
+        uint32_t chunk = static_cast<uint32_t>(
+            std::min<size_t>(data.size(), std::numeric_limits<int>::max()));
+        std::string_view current = data.substr(0, chunk);
+
+        int n = is_stderr
+                  ? ssh_channel_write_stderr(channel, current.data(), chunk)
+                  : ssh_channel_write(channel, current.data(), chunk);
+        if (n <= 0) return false;
+
+        data.remove_prefix(static_cast<size_t>(n));
+    }
+    return true;
+}
+
 }  // namespace
 
 Connection::Connection(SessionHandle session, ChannelHandle channel)
@@ -58,9 +89,10 @@ Connection::Connection(SessionHandle session, ChannelHandle channel)
     std::array<int, 2> fds{};
     if (::pipe(fds.data()) != 0) throw ssh_error("pipe() failed");
 
-    // so cb_wake's drain loop isn't blocking
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-    ::fcntl(fds[0], F_SETFL, O_NONBLOCK);
+    // so neither draining nor sending a wake byte can block
+    set_nonblocking(fds[0]);
+    set_nonblocking(fds[1]);
+
     wake_r_.reset(fds[0]);
     wake_w_.reset(fds[1]);
 }
@@ -156,7 +188,7 @@ void Connection::finish(int code) {
 
 // on pump thread, move queued output to the client
 // swap buffers under mutex, then write to channel outside mutex
-void Connection::drain_out() {
+bool Connection::drain_out() {
     // swap buffers under mutex
     std::string out;
     std::string err;
@@ -166,14 +198,9 @@ void Connection::drain_out() {
         err.swap(err_pending_);
     }
     // write to the channels outside the mutex
-    if (!out.empty()) {
-        ssh_channel_write(
-            channel_.get(), out.data(), static_cast<uint32_t>(out.size()));
-    }
-    if (!err.empty()) {
-        ssh_channel_write_stderr(
-            channel_.get(), err.data(), static_cast<uint32_t>(err.size()));
-    }
+    if (!out.empty() && !write_all(channel_.get(), out, false)) return false;
+    if (!err.empty() && !write_all(channel_.get(), err, true)) return false;
+    return true;
 }
 
 void Connection::pump() {
@@ -191,12 +218,18 @@ void Connection::pump() {
 
     for (;;) {
         // send anything the handler queued since last time
-        drain_out();
+        if (!drain_out()) {
+            mark_hangup();
+            break;
+        }
 
         if (done_.load()) {
             // drain any remaining output before sending exit code and closing
             // channel
-            drain_out();
+            if (!drain_out()) {
+                mark_hangup();
+                break;
+            }
             ssh_channel_request_send_exit_status(channel_.get(), exit_code_);
             ssh_channel_send_eof(channel_.get());
             ssh_channel_close(channel_.get());
