@@ -197,16 +197,17 @@ void Server::handle_connection(int fd) {
     ChannelHandle channel = get_channel(session.get());
     if (!channel) return;
 
-    auto cmd = get_exec(session.get());
+    // construct connection before reading exec request so stdin is captured
+    Connection conn(std::move(session), std::move(channel));
+
+    auto cmd = get_exec(conn.session());
     if (!cmd) return;
 
     std::optional<PublicKey> key;
     if (accepted_key) key.emplace(accepted_key.get());
 
-    // hand the session/channel to the pump
     // the handler runs on its own thread and talks to the client only through
     // the connection's buffers
-    Connection conn(std::move(session), std::move(channel));
     std::jthread handler_thread([&] {
         Session s(conn, *cmd, key);
         if (handler) handler(s);

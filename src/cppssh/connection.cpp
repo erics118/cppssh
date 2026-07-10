@@ -95,6 +95,15 @@ Connection::Connection(SessionHandle session, ChannelHandle channel)
 
     wake_r_.reset(fds[0]);
     wake_w_.reset(fds[1]);
+
+    // register channel callbacks now, before the exec request is read, so stdin
+    // is captured instead of being buffered and dropped
+    ccb_.size = sizeof(ccb_);
+    ccb_.userdata = this;
+    ccb_.channel_data_function = cb_data;
+    ccb_.channel_eof_function = cb_eof;
+    ccb_.channel_close_function = cb_close;
+    ssh_set_channel_callbacks(channel_.get(), &ccb_);
 }
 
 Connection::~Connection() {
@@ -204,13 +213,6 @@ bool Connection::drain_out() {
 }
 
 void Connection::pump() {
-    ccb_.size = sizeof(ccb_);
-    ccb_.userdata = this;
-    ccb_.channel_data_function = cb_data;
-    ccb_.channel_eof_function = cb_eof;
-    ccb_.channel_close_function = cb_close;
-    ssh_set_channel_callbacks(channel_.get(), &ccb_);
-
     // add the session and wake fd to poll set
     event_ = ssh_event_new();
     ssh_event_add_session(event_, session_.get());

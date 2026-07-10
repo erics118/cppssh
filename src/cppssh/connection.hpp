@@ -27,6 +27,8 @@ class Connection {
     Connection(Connection&&) = delete;
     Connection& operator=(Connection&&) = delete;
 
+    ssh_session session() const { return session_.get(); }
+
     // pump loop
     // runs on the calling thread until the handler finishes or the client
     // disconnects
