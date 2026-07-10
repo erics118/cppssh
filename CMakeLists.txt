@@ -21,6 +21,7 @@ add_library(cppssh-lib
     src/cppssh/channel_streambuf.cpp
     src/cppssh/session.cpp
     src/cppssh/server.cpp
+    src/cppssh/connection.cpp
 )
 target_include_directories(cppssh-lib PUBLIC src)
 target_link_libraries(cppssh-lib PUBLIC PkgConfig::LIBSSH PRIVATE cppssh-warnings)
@@ -31,6 +32,7 @@ if(BUILD_TESTING)
     add_executable(cppssh-tests
         tests/main.cpp
         tests/test_auth.cpp
+        tests/test_disconnect.cpp
         tests/test_error.cpp
         tests/test_host_key.cpp
         tests/test_io.cpp

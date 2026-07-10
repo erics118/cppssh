@@ -3,10 +3,10 @@
 #include <libssh/libssh.h>
 #include <libssh/server.h>
 
-#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -45,10 +45,14 @@ class Server {
 
     uint16_t bound_port() const;
 
-    // blocking accept loop
+    // blocking accept loop, runs until stop()
     void serve();
 
-    // make serve() return
+    // locking accept loop, runs until the token is stop-requested
+    // lets a jthread cancel it on destruction
+    void serve(std::stop_token token);
+
+    // make the no-arg serve() return
     void stop();
 
     void listen_and_serve(std::string_view addr);
@@ -61,7 +65,7 @@ class Server {
     HostKey host_key_;
     BindHandle bind_;
     std::unique_ptr<Listener> listener_;
-    std::atomic<bool> running_{false};
+    std::stop_source stop_source_;
 };
 
 }  // namespace cppssh

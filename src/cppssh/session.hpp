@@ -1,29 +1,35 @@
 #pragma once
 
-#include <libssh/libssh.h>
-
 #include <format>
 #include <istream>
 #include <optional>
 #include <ostream>
 #include <print>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "cppssh/channel_streambuf.hpp"
 #include "cppssh/public_key.hpp"
 
 namespace cppssh {
 
+class Connection;
+
 // an authenticated exec session
 // constructed by server, passed by reference to the user handler
 class Session {
    public:
     Session(
-        ssh_channel channel, std::string command, std::optional<PublicKey> key);
+        Connection& conn, std::string command, std::optional<PublicKey> key);
 
     std::string_view command() const { return command_; }
     std::optional<PublicKey> public_key() const { return key_; }
+
+    // requested-stop when the client disconnects (e.g. for a parked handler)
+    std::stop_token stop_token() const;
+
     void exit(int code);
 
     std::istream& in() { return in_; }
@@ -52,7 +58,7 @@ class Session {
     void eprintln() { std::println(err_); }
 
    private:
-    ssh_channel channel_;
+    Connection& conn_;
     std::string command_;
     std::optional<PublicKey> key_;
     bool exited_ = false;

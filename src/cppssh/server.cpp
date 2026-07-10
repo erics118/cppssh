@@ -6,6 +6,7 @@
 #include <string>
 #include <thread>
 
+#include "cppssh/connection.hpp"
 #include "cppssh/error.hpp"
 
 namespace cppssh {
@@ -37,16 +38,29 @@ uint16_t Server::bound_port() const {
 }
 
 void Server::stop() {
-    running_ = false;  // serve()'s accept poll re-checks this and returns
+    stop_source_.request_stop();  // the token serve() polls goes stop-requested
+}
+
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+void Server::serve(std::stop_token token) {
+    while (!token.stop_requested()) {
+        // poll timeout so stop is noticed
+        // TODO: maybe replace with self-pipe
+        auto fd = listener_->accept(100);
+
+        // timeout or error: re-check the token
+        if (!fd) continue;
+
+        // we use a thread not a jthread so it doesn't automatically join on
+        // scope exit
+        std::thread(&Server::handle_connection, this, fd->release()).detach();
+    }
 }
 
 void Server::serve() {
-    running_ = true;
-    while (running_) {
-        auto fd = listener_->accept(100);  // poll timeout so stop() is noticed
-        if (!fd) continue;  // timeout or error: re-check running_
-        std::thread(&Server::handle_connection, this, fd->release()).detach();
-    }
+    // reset so a server can be served again after a previous stop()
+    if (stop_source_.stop_requested()) stop_source_ = std::stop_source{};
+    serve(stop_source_.get_token());
 }
 
 void Server::listen_and_serve(std::string_view addr) {
@@ -156,17 +170,25 @@ void Server::handle_connection(int fd) {
     ChannelHandle channel = get_channel(session.get());
     if (!channel) return;
 
-    {
-        auto cmd = get_exec(session.get());
-        if (!cmd) return;
+    auto cmd = get_exec(session.get());
+    if (!cmd) return;
 
-        std::optional<PublicKey> key;
-        if (accepted_key) key.emplace(accepted_key.get());
+    std::optional<PublicKey> key;
+    if (accepted_key) key.emplace(accepted_key.get());
 
-        Session s(channel.get(), *cmd, key);
+    // hand the session/channel to the pump
+    // the handler runs on its own thread and talks to the client only through
+    // the connection's buffers
+    Connection conn(std::move(session), std::move(channel));
+    std::jthread handler_thread([&] {
+        Session s(conn, *cmd, key);
         if (handler) handler(s);
-        s.exit(0);
-    }
+        s.exit(0);  // no-op if the handler already exited
+    });
+
+    // blocking pump loop, runs until the handler calls exit() or the client
+    // disconnects
+    conn.pump();
 }
 
 }  // namespace cppssh

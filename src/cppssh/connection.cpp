@@ -1,0 +1,220 @@
+#include "cppssh/connection.hpp"
+
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstring>
+
+#include "cppssh/error.hpp"
+
+namespace cppssh {
+
+namespace {
+
+// send stdin bytes to the connection's inbound buffer
+// returns the number of bytes consumed
+int cb_data(ssh_session /*s*/, ssh_channel /*c*/, void* data, uint32_t len,
+    int is_stderr, void* u) {
+    if (is_stderr != 0) {  // clients don't send stderr
+        return static_cast<int>(len);
+    }
+
+    auto* connection = static_cast<Connection*>(u);
+    connection->feed_in(static_cast<char*>(data), len);
+
+    return static_cast<int>(len);
+}
+
+// client is done sending, so we mark an eof
+void cb_eof(ssh_session /*s*/, ssh_channel /*c*/, void* u) {
+    auto* connection = static_cast<Connection*>(u);
+    connection->mark_input_eof();
+}
+
+// client closed the channel, so we actually mark a hangup
+void cb_close(ssh_session /*s*/, ssh_channel /*c*/, void* u) {
+    auto* connection = static_cast<Connection*>(u);
+    connection->mark_hangup();
+}
+
+// self-pipe woke the pump. all we need to do is drain the pipe so dopoll
+// doesn't spin
+int cb_wake(socket_t fd, int /*revents*/, void* /*u*/) {
+    char b[64];
+    while (::read(fd, b, sizeof(b)) > 0) {
+        // empty
+    }
+    return 0;
+}
+
+}  // namespace
+
+Connection::Connection(SessionHandle session, ChannelHandle channel)
+    : session_(std::move(session)), channel_(std::move(channel)) {
+    // the pipe is only used as a wakeup signal. we don't care about the data
+    int fds[2];
+    if (::pipe(fds) != 0) throw ssh_error("pipe() failed");
+
+    // so cb_wake's drain loop isn't blocking
+    ::fcntl(fds[0], F_SETFL, O_NONBLOCK);
+    wake_r_.reset(fds[0]);
+    wake_w_.reset(fds[1]);
+}
+
+Connection::~Connection() {
+    // free event_ in case it never ran or threw before cleanup
+    if (event_ != nullptr) ssh_event_free(event_);
+}
+
+// wake the pump thread
+void Connection::wake() {
+    char b = 'x';
+    ssize_t rc = ::write(wake_w_.get(), &b, 1);
+
+    // we don't care if pipe is full, it will get drained anyway
+    (void)rc;
+}
+
+// pump thread:
+
+void Connection::feed_in(const char* data, size_t len) {
+    // queue bytes from the client into the inbound buffer
+    {
+        std::lock_guard lk(in_mutex_);
+        in_buf_.append(data, len);
+    }
+    // wake the unique handler if it was blocked waiting for input
+    in_cv_.notify_one();
+}
+
+void Connection::mark_input_eof() {
+    // mark inbound buffer as eof
+    {
+        std::lock_guard lk(in_mutex_);
+        in_eof_ = true;
+    }
+    // notify all (currently one) handlers waiting for input
+    in_cv_.notify_all();
+    // no stop bc the client is still connected and reading the output
+}
+
+void Connection::mark_hangup() {
+    {
+        std::lock_guard lk(in_mutex_);
+        in_eof_ = true;
+        // any in-progress read returns eof
+    }
+    // fire stop token so handler can exit
+    stop_.request_stop();
+    // notify handlers waiting for input so they can see the stop token and exit
+    in_cv_.notify_all();
+}
+
+// handler side:
+
+// blocking read of up to n bytes in in_buf_
+// sleeps until we have bytes or hit eof
+size_t Connection::read_in(char* dst, size_t n) {
+    std::unique_lock lk(in_mutex_);
+
+    // wait until we have bytes or hit eof
+    in_cv_.wait(lk, [&] { return !in_buf_.empty() || in_eof_; });
+
+    // buf is empty, we hit eof, so return 0 to signal the stream is done
+    if (in_buf_.empty()) return 0;
+
+    size_t take = std::min(n, in_buf_.size());
+    std::memcpy(dst, in_buf_.data(), take);
+    in_buf_.erase(0, take);
+
+    // return the number of bytes we actually read
+    return take;
+}
+
+// write to the pending error or output buffer
+void Connection::write_out(const char* data, size_t n, bool is_stderr) {
+    // append to the pending buffer under a mutex
+    {
+        std::lock_guard lk(out_mutex_);
+        (is_stderr ? err_pending_ : out_pending_).append(data, n);
+    }
+    // wake the pump so it can drain the buffer to the client
+    wake();
+}
+
+// store exit code, then send wakeup to pump thread so it can send the exit code
+// to the client and close the channel
+void Connection::finish(int code) {
+    exit_code_ = code;
+    done_.store(true);
+    wake();
+}
+
+// on pump thread, move queued output to the client
+// swap buffers under mutex, then write to channel outside mutex
+void Connection::drain_out() {
+    // swap buffers under mutex
+    std::string out;
+    std::string err;
+    {
+        std::lock_guard lk(out_mutex_);
+        out.swap(out_pending_);
+        err.swap(err_pending_);
+    }
+    // write to the channels outside the mutex
+    if (!out.empty()) {
+        ssh_channel_write(
+            channel_.get(), out.data(), static_cast<uint32_t>(out.size()));
+    }
+    if (!err.empty()) {
+        ssh_channel_write_stderr(
+            channel_.get(), err.data(), static_cast<uint32_t>(err.size()));
+    }
+}
+
+void Connection::pump() {
+    ccb_.size = sizeof(ccb_);
+    ccb_.userdata = this;
+    ccb_.channel_data_function = cb_data;
+    ccb_.channel_eof_function = cb_eof;
+    ccb_.channel_close_function = cb_close;
+    ssh_set_channel_callbacks(channel_.get(), &ccb_);
+
+    // add the session and wake fd to poll set
+    event_ = ssh_event_new();
+    ssh_event_add_session(event_, session_.get());
+    ssh_event_add_fd(event_, wake_r_.get(), POLLIN, cb_wake, this);
+
+    for (;;) {
+        // send anything the handler queued since last time
+        drain_out();
+
+        if (done_.load()) {
+            // drain any remaining output before sending exit code and closing
+            // channel
+            drain_out();
+            ssh_channel_request_send_exit_status(channel_.get(), exit_code_);
+            ssh_channel_send_eof(channel_.get());
+            ssh_channel_close(channel_.get());
+            break;
+        }
+
+        // block until something happens, ie the client sends data, closes the
+        // channel, or we have output to send
+        int rc = ssh_event_dopoll(event_, -1);
+        if (rc == SSH_ERROR || ssh_channel_is_open(channel_.get()) == 0) {
+            // failed to poll or the channel is closed, so we need to exit
+            mark_hangup();
+            break;
+        }
+    }
+
+    // manual cleanup of poll set
+    ssh_event_remove_fd(event_, wake_r_.get());
+    ssh_event_free(event_);
+    event_ = nullptr;
+}
+
+}  // namespace cppssh
