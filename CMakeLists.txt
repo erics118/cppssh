@@ -52,3 +52,9 @@ endif()
 
 add_executable(cppssh-echo examples/echo_server.cpp)
 target_link_libraries(cppssh-echo PRIVATE cppssh-lib cppssh-warnings)
+
+add_executable(cppssh-kv examples/kv_server.cpp)
+target_link_libraries(cppssh-kv PRIVATE cppssh-lib cppssh-warnings)
+
+add_executable(cppssh-pipe examples/pipe_server.cpp)
+target_link_libraries(cppssh-pipe PRIVATE cppssh-lib cppssh-warnings)

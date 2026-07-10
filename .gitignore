@@ -68,3 +68,6 @@ result
 result-*
 .direnv/
 .devenv/
+
+# host key files
+*_host_key
