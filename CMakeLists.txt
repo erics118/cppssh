@@ -39,6 +39,7 @@ if(BUILD_TESTING)
         tests/test_net.cpp
         tests/test_public_key.cpp
         tests/test_session.cpp
+        tests/test_task.cpp
     )
     target_link_libraries(cppssh-tests PRIVATE
         cppssh-lib
