@@ -12,9 +12,7 @@ namespace cppssh {
 HostKey::HostKey(const std::string& path) {
     if (std::filesystem::exists(path)) {
         ssh_key key = nullptr;
-        if (ssh_pki_import_privkey_file(
-                path.c_str(), nullptr, nullptr, nullptr, &key)
-            != SSH_OK) {
+        if (ssh_pki_import_privkey_file(path.c_str(), nullptr, nullptr, nullptr, &key) != SSH_OK) {
             throw ssh_error("failed to load host key: " + path);
         }
         key_.reset(key);
@@ -28,9 +26,8 @@ HostKey::HostKey(const std::string& path) {
     key_.reset(key);
 
     // ed25519 keys have to be written in OpenSSH format
-    if (ssh_pki_export_privkey_file_format(key_.get(), nullptr, nullptr,
-            nullptr, path.c_str(), SSH_FILE_FORMAT_OPENSSH)
-        != SSH_OK) {
+    if (ssh_pki_export_privkey_file_format(key_.get(), nullptr, nullptr, nullptr, path.c_str(),
+                                           SSH_FILE_FORMAT_OPENSSH) != SSH_OK) {
         key_.reset();
         throw ssh_error("failed to write host key: " + path);
     }

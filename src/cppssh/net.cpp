@@ -54,8 +54,7 @@ Listener::Listener(std::string_view addr) {
     sockaddr_in bound{};
     socklen_t len = sizeof(bound);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    if (::getsockname(fd_.get(), reinterpret_cast<sockaddr*>(&bound), &len)
-        != 0) {
+    if (::getsockname(fd_.get(), reinterpret_cast<sockaddr*>(&bound), &len) != 0) {
         throw ssh_error("getsockname() failed");
     }
 

@@ -21,8 +21,7 @@ class Connection;
 // constructed by server, passed by reference to the user handler
 class Session {
    public:
-    Session(
-        Connection& conn, std::string command, std::optional<PublicKey> key);
+    Session(Connection& conn, std::string command, std::optional<PublicKey> key);
 
     std::string_view command() const { return command_; }
     std::optional<PublicKey> public_key() const { return key_; }

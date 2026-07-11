@@ -17,11 +17,10 @@ int main() {
     cppssh::Server server("./example_host_key");
     server.allow_keyless = true;
     server.handler = [&handler](cppssh::Session& s) {
-        std::vector args = s.command() | std::views::split(' ')
-                         | std::views::transform([](auto r) {
-                               return std::string(r.begin(), r.end());
-                           })
-                         | std::ranges::to<std::vector>();
+        std::vector args =
+            s.command() | std::views::split(' ') |
+            std::views::transform([](auto r) { return std::string(r.begin(), r.end()); }) |
+            std::ranges::to<std::vector>();
 
         if (args[0] == "write" && args.size() == 3) {
             std::string topic = args[1];

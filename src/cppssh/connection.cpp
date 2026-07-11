@@ -18,8 +18,8 @@ namespace {
 
 // send stdin bytes to the connection's inbound buffer
 // returns the number of bytes consumed
-int cb_data(ssh_session /*s*/, ssh_channel /*c*/, void* data, uint32_t len,
-    int is_stderr, void* u) {
+int cb_data(ssh_session /*s*/, ssh_channel /*c*/, void* data, uint32_t len, int is_stderr,
+            void* u) {
     if (is_stderr != 0) {  // clients don't send stderr
         return static_cast<int>(len);
     }
@@ -67,13 +67,12 @@ void set_nonblocking(int fd) {
 // write all bytes in data to the channel, returning false on error
 bool write_all(ssh_channel channel, std::string_view data, bool is_stderr) {
     while (!data.empty()) {
-        uint32_t chunk = static_cast<uint32_t>(
-            std::min<size_t>(data.size(), std::numeric_limits<int>::max()));
+        uint32_t chunk =
+            static_cast<uint32_t>(std::min<size_t>(data.size(), std::numeric_limits<int>::max()));
         std::string_view current = data.substr(0, chunk);
 
-        int n = is_stderr
-                  ? ssh_channel_write_stderr(channel, current.data(), chunk)
-                  : ssh_channel_write(channel, current.data(), chunk);
+        int n = is_stderr ? ssh_channel_write_stderr(channel, current.data(), chunk)
+                          : ssh_channel_write(channel, current.data(), chunk);
         if (n <= 0) return false;
 
         data.remove_prefix(static_cast<size_t>(n));

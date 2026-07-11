@@ -27,8 +27,7 @@ class ChannelInBuf : public std::streambuf {
 // queues bytes to the connection's outbound buffer (stdout or stderr)
 class ChannelOutBuf : public std::streambuf {
    public:
-    ChannelOutBuf(Connection& conn, bool is_stderr)
-        : conn_(conn), is_stderr_(is_stderr) {}
+    ChannelOutBuf(Connection& conn, bool is_stderr) : conn_(conn), is_stderr_(is_stderr) {}
 
    protected:
     // write a single char to the connection's outbound buffer (stdout or

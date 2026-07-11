@@ -48,8 +48,7 @@ class BindHandle {
     BindHandle(const BindHandle&) = delete;
     BindHandle& operator=(const BindHandle&) = delete;
 
-    BindHandle(BindHandle&& other) noexcept
-        : bind_(std::exchange(other.bind_, nullptr)) {}
+    BindHandle(BindHandle&& other) noexcept : bind_(std::exchange(other.bind_, nullptr)) {}
     BindHandle& operator=(BindHandle&& other) noexcept {
         if (this != &other) {
             reset();
@@ -147,8 +146,7 @@ class KeyHandle {
     KeyHandle(const KeyHandle&) = delete;
     KeyHandle& operator=(const KeyHandle&) = delete;
 
-    KeyHandle(KeyHandle&& other) noexcept
-        : key_(std::exchange(other.key_, nullptr)) {}
+    KeyHandle(KeyHandle&& other) noexcept : key_(std::exchange(other.key_, nullptr)) {}
     KeyHandle& operator=(KeyHandle&& other) noexcept {
         if (this != &other) {
             reset();

@@ -24,8 +24,7 @@ TEST_CASE("listen on :0 picks a real port and accepts a connection") {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(static_cast<uint16_t>(port));
     ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-    REQUIRE(::connect(c.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr))
-            == 0);
+    REQUIRE(::connect(c.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
 
     auto fd = ln.accept();
     REQUIRE(fd.has_value());

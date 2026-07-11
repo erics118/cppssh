@@ -20,22 +20,16 @@ Server::Server(std::string host_key_path)
     // IMPORT_KEY takes ownership of the key, so we hand it a dup
     // HostKey maintains ownership of the original
     KeyHandle imported_key(ssh_key_dup(host_key_.get()));
-    if (ssh_bind_options_set(
-            bind_.get(), SSH_BIND_OPTIONS_IMPORT_KEY, imported_key.get())
-        != SSH_OK) {
-        throw ssh_error(
-            std::string("set host key failed: ") + ssh_get_error(bind_.get()));
+    if (ssh_bind_options_set(bind_.get(), SSH_BIND_OPTIONS_IMPORT_KEY, imported_key.get()) !=
+        SSH_OK) {
+        throw ssh_error(std::string("set host key failed: ") + ssh_get_error(bind_.get()));
     }
     imported_key.release();
 }
 
-void Server::listen(std::string_view addr) {
-    listener_ = std::make_unique<Listener>(addr);
-}
+void Server::listen(std::string_view addr) { listener_ = std::make_unique<Listener>(addr); }
 
-uint16_t Server::bound_port() const {
-    return listener_ ? listener_->port() : 0;
-}
+uint16_t Server::bound_port() const { return listener_ ? listener_->port() : 0; }
 
 void Server::stop() {
     stop_source_.request_stop();  // the token serve() polls goes stop-requested
@@ -78,9 +72,8 @@ struct AuthResult {
 };
 
 int auth_methods(const Server& srv) {
-    return static_cast<int>(
-        (srv.public_key_handler ? SSH_AUTH_METHOD_PUBLICKEY : 0u)
-        | (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0u));
+    return static_cast<int>((srv.public_key_handler ? SSH_AUTH_METHOD_PUBLICKEY : 0u) |
+                            (srv.allow_keyless ? SSH_AUTH_METHOD_NONE : 0u));
 }
 
 void reject_auth(ssh_message msg, const Server& srv) {
@@ -153,10 +146,9 @@ ChannelHandle get_channel(ssh_session session) {
     for (;;) {
         MessageHandle msg(ssh_message_get(session));
         if (!msg) return ChannelHandle{};
-        if (ssh_message_type(msg.get()) == SSH_REQUEST_CHANNEL_OPEN
-            && ssh_message_subtype(msg.get()) == SSH_CHANNEL_SESSION) {
-            ssh_channel chan =
-                ssh_message_channel_request_open_reply_accept(msg.get());
+        if (ssh_message_type(msg.get()) == SSH_REQUEST_CHANNEL_OPEN &&
+            ssh_message_subtype(msg.get()) == SSH_CHANNEL_SESSION) {
+            ssh_channel chan = ssh_message_channel_request_open_reply_accept(msg.get());
             return ChannelHandle(chan);
         }
         ssh_message_reply_default(msg.get());
@@ -168,8 +160,8 @@ std::optional<std::string> get_exec(ssh_session session) {
     for (;;) {
         MessageHandle msg(ssh_message_get(session));
         if (!msg) return std::nullopt;
-        if (ssh_message_type(msg.get()) == SSH_REQUEST_CHANNEL
-            && ssh_message_subtype(msg.get()) == SSH_CHANNEL_REQUEST_EXEC) {
+        if (ssh_message_type(msg.get()) == SSH_REQUEST_CHANNEL &&
+            ssh_message_subtype(msg.get()) == SSH_CHANNEL_REQUEST_EXEC) {
             std::string cmd = ssh_message_channel_request_command(msg.get());
             ssh_message_channel_request_reply_success(msg.get());
             return cmd;
@@ -185,8 +177,7 @@ void Server::handle_connection(int fd) {
     SessionHandle session(ssh_new());
     if (!session) return;
 
-    if (ssh_bind_accept_fd(bind_.get(), session.get(), client_fd.get())
-        != SSH_OK) {
+    if (ssh_bind_accept_fd(bind_.get(), session.get(), client_fd.get()) != SSH_OK) {
         return;
     }
     if (ssh_handle_key_exchange(session.get()) != SSH_OK) return;

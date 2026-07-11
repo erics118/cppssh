@@ -4,8 +4,7 @@
 
 namespace cppssh {
 
-Session::Session(
-    Connection& conn, std::string command, std::optional<PublicKey> key)
+Session::Session(Connection& conn, std::string command, std::optional<PublicKey> key)
     : conn_(conn),
       command_(std::move(command)),
       key_(key),

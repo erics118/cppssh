@@ -19,11 +19,10 @@ int main() {
     cppssh::Server server("./example_host_key");
     server.allow_keyless = true;
     server.handler = [&handler](cppssh::Session& s) {
-        std::vector args = s.command() | std::views::split(' ')
-                         | std::views::transform([](auto r) {
-                               return std::string(r.begin(), r.end());
-                           })
-                         | std::ranges::to<std::vector>();
+        std::vector args =
+            s.command() | std::views::split(' ') |
+            std::views::transform([](auto r) { return std::string(r.begin(), r.end()); }) |
+            std::ranges::to<std::vector>();
 
         if (args.size() < 2) {
             s.println(
@@ -47,8 +46,8 @@ int main() {
 
                 // notify all then wait for a subscriber to connect
                 handler.cv.notify_all();
-                bool rv = handler.cv.wait(lk, s.stop_token(),
-                    [&handler, topic] { return handler.subs.contains(topic); });
+                bool rv = handler.cv.wait(
+                    lk, s.stop_token(), [&handler, topic] { return handler.subs.contains(topic); });
 
                 if (!rv) {
                     s.println("publisher exited before subscriber connected");
@@ -114,7 +113,7 @@ int main() {
             // wait for stop token or if publisher signals finish (by removing
             // from map)
             bool rv = handler.cv.wait(lk, s.stop_token(),
-                [&handler, topic] { return !handler.subs.contains(topic); });
+                                      [&handler, topic] { return !handler.subs.contains(topic); });
 
             // stop token was triggered, so we need to remove sub from map
             if (!rv) {

@@ -16,9 +16,8 @@ namespace {
 // a unique temp path that does not yet exist; caller creates/removes
 inline std::filesystem::path temp_path(const std::string& stem) {
     auto dir = std::filesystem::temp_directory_path();
-    auto p = dir
-           / ("cppssh-" + stem + "-" + std::to_string(::getpid()) + "-"
-               + std::to_string(std::rand()));
+    auto p = dir / ("cppssh-" + stem + "-" + std::to_string(::getpid()) + "-" +
+                    std::to_string(std::rand()));
     return p;
 }
 
@@ -66,7 +65,8 @@ struct ExecResult {
 // connect to 127.0.0.1:port, optionally authenticating with a private key, then
 // runs command, sends std_in data, and collects stdout, stderr, and exit status
 inline std::optional<ExecResult> run_exec(int port, const std::string& command,
-    const std::string& stdin_data = "", ssh_key privkey = nullptr) {
+                                          const std::string& stdin_data = "",
+                                          ssh_key privkey = nullptr) {
     cppssh::SessionHandle s(ssh_new());
     if (!s) return std::nullopt;
 

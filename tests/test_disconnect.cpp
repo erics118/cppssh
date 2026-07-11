@@ -58,8 +58,7 @@ TEST_CASE("idle handler unparks when the client disconnects") {
     REQUIRE(ssh_channel_request_exec(c, "park") == SSH_OK);
 
     // wait until handler is parked
-    REQUIRE(
-        parked.wait_for(std::chrono::seconds{1}) == std::future_status::ready);
+    REQUIRE(parked.wait_for(std::chrono::seconds{1}) == std::future_status::ready);
 
     // now disconnect, after we know it is parked
     ssh_channel_free(c);
@@ -67,6 +66,5 @@ TEST_CASE("idle handler unparks when the client disconnects") {
     ssh_free(s);
 
     // it should have unparked by now
-    CHECK(returned.wait_for(std::chrono::seconds{1})
-          == std::future_status::ready);
+    CHECK(returned.wait_for(std::chrono::seconds{1}) == std::future_status::ready);
 }
