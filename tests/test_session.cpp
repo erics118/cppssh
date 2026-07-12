@@ -13,9 +13,10 @@ TEST_CASE("keyless exec delivers parsed command and exit status") {
     server.allow_keyless = true;
 
     std::atomic<bool> saw_command{false};
-    server.handler = [&](cppssh::Session& s) {
+    server.handler = [&](cppssh::Session& s) -> cppssh::Task {
         CHECK(s.command() == "pub +chan");
         saw_command = true;
+        co_return;
     };
 
     server.listen("127.0.0.1:0");

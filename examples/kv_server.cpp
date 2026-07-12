@@ -1,4 +1,3 @@
-#include <condition_variable>
 #include <cppssh/server.hpp>
 #include <mutex>
 #include <print>
@@ -16,7 +15,7 @@ int main() {
 
     cppssh::Server server("./example_host_key");
     server.allow_keyless = true;
-    server.handler = [&handler](cppssh::Session& s) {
+    server.handler = [&handler](cppssh::Session& s) -> cppssh::Task {
         std::vector args =
             s.command() | std::views::split(' ') |
             std::views::transform([](auto r) { return std::string(r.begin(), r.end()); }) |
@@ -67,8 +66,8 @@ int main() {
                 "\n    ssh -p 2223 localhost read <key>"
                 "\n    ssh -p 2223 localhost delete <key>");
             s.exit(1);
-            return;
         }
+        co_return;
     };
 
     std::println("kv server on :2223");

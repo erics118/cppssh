@@ -10,11 +10,13 @@
 #include <string>
 #include <string_view>
 
+#include "cppssh/event_loop.hpp"
 #include "cppssh/handles.hpp"
 #include "cppssh/host_key.hpp"
 #include "cppssh/net.hpp"
 #include "cppssh/public_key.hpp"
 #include "cppssh/session.hpp"
+#include "cppssh/task.hpp"
 
 namespace cppssh {
 
@@ -38,7 +40,7 @@ class Server {
 
     // invoked on the session's own thread once auth and exec succeed
     // NOLINTNEXTLINE(*-non-private-member-variables-in-classes)
-    std::function<void(Session&)> handler;
+    std::function<Task(Session&)> handler;
 
     // bind + listen; sets bound_port()
     void listen(std::string_view addr);
@@ -66,6 +68,7 @@ class Server {
     BindHandle bind_;
     std::unique_ptr<Listener> listener_;
     std::stop_source stop_source_;
+    EventLoop loop_;
 };
 
 }  // namespace cppssh

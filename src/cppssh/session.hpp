@@ -11,11 +11,10 @@
 #include <utility>
 
 #include "cppssh/channel_streambuf.hpp"
+#include "cppssh/connection.hpp"
 #include "cppssh/public_key.hpp"
 
 namespace cppssh {
-
-class Connection;
 
 // an authenticated exec session
 // constructed by server, passed by reference to the user handler
@@ -29,9 +28,11 @@ class Session {
     // requested-stop when the client disconnects (e.g. for a parked handler)
     std::stop_token stop_token() const;
 
+    // co_await the next stdin chunk, empty str means eof
+    ReadAwaitable read() { return ReadAwaitable{conn_}; }
+
     void exit(int code);
 
-    std::istream& in() { return in_; }
     std::ostream& out() { return out_; }
     std::ostream& err() { return err_; }
 
@@ -62,10 +63,8 @@ class Session {
     std::optional<PublicKey> key_;
     bool exited_ = false;
 
-    ChannelInBuf in_buf_;
     ChannelOutBuf out_buf_;
     ChannelOutBuf err_buf_;
-    std::istream in_;
     std::ostream out_;
     std::ostream err_;
 };

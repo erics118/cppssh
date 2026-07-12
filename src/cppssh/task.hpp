@@ -23,7 +23,7 @@ class Task {
 
     Task() = default;
 
-    explicit Task(std::coroutine_handle<promise_type> h) : handle_(h) {}
+    explicit Task(std::coroutine_handle<promise_type> h) noexcept : handle_(h) {}
     ~Task() {
         if (handle_) handle_.destroy();
     }

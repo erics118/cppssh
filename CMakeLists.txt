@@ -22,6 +22,7 @@ add_library(cppssh-lib
     src/cppssh/session.cpp
     src/cppssh/server.cpp
     src/cppssh/connection.cpp
+    src/cppssh/event_loop.cpp
 )
 target_include_directories(cppssh-lib PUBLIC src)
 target_link_libraries(cppssh-lib PUBLIC PkgConfig::LIBSSH PRIVATE cppssh-warnings)
@@ -57,5 +58,5 @@ target_link_libraries(cppssh-echo PRIVATE cppssh-lib cppssh-warnings)
 add_executable(cppssh-kv examples/kv_server.cpp)
 target_link_libraries(cppssh-kv PRIVATE cppssh-lib cppssh-warnings)
 
-add_executable(cppssh-pipe examples/pipe_server.cpp)
-target_link_libraries(cppssh-pipe PRIVATE cppssh-lib cppssh-warnings)
+# add_executable(cppssh-pipe examples/pipe_server.cpp)
+# target_link_libraries(cppssh-pipe PRIVATE cppssh-lib cppssh-warnings)

@@ -8,6 +8,7 @@
 
 #include "cppssh/connection.hpp"
 #include "cppssh/error.hpp"
+#include "cppssh/event_loop.hpp"
 
 namespace cppssh {
 
@@ -37,6 +38,8 @@ void Server::stop() {
 
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
 void Server::serve(std::stop_token token) {
+    loop_.start();
+
     while (!token.stop_requested()) {
         // poll timeout so stop is noticed
         // TODO: maybe replace with self-pipe
@@ -180,6 +183,9 @@ void Server::handle_connection(int fd) {
     if (ssh_bind_accept_fd(bind_.get(), session.get(), client_fd.get()) != SSH_OK) {
         return;
     }
+    // the session's socket owns the fd now and closes it on session free;
+    // keeping our handle would close it while the event loop still uses it
+    client_fd.release();
     if (ssh_handle_key_exchange(session.get()) != SSH_OK) return;
     auto auth_key = do_auth(session.get(), *this);
     if (!auth_key) return;
@@ -188,26 +194,21 @@ void Server::handle_connection(int fd) {
     ChannelHandle channel = get_channel(session.get());
     if (!channel) return;
 
-    // construct connection before reading exec request so stdin is captured
-    Connection conn(std::move(session), std::move(channel));
+    auto entry = std::make_unique<LoopEntry>(std::move(session), std::move(channel));
 
-    auto cmd = get_exec(conn.session());
+    // build the entry directly at its final heap address
+    // registers callback as early as possible so stdin is captured
+    auto cmd = get_exec(entry->conn.session());
     if (!cmd) return;
 
-    std::optional<PublicKey> key;
-    if (accepted_key) key.emplace(accepted_key.get());
+    // // construct connection before reading exec request so stdin is captured
+    // Connection conn(std::move(session), std::move(channel));
+    //
+    // auto cmd = get_exec(conn.session());
+    // if (!cmd) return;
 
-    // the handler runs on its own thread and talks to the client only through
-    // the connection's buffers
-    std::jthread handler_thread([&] {
-        Session s(conn, *cmd, key);
-        if (handler) handler(s);
-        s.exit(0);  // no-op if the handler already exited
-    });
-
-    // blocking pump loop, runs until the handler calls exit() or the client
-    // disconnects
-    conn.pump();
+    entry->make_handler(std::move(*cmd), std::move(accepted_key), handler);
+    loop_.register_entry(std::move(entry));
 }
 
 }  // namespace cppssh

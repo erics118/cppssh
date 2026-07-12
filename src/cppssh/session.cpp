@@ -8,10 +8,8 @@ Session::Session(Connection& conn, std::string command, std::optional<PublicKey>
     : conn_(conn),
       command_(std::move(command)),
       key_(key),
-      in_buf_(conn),
       out_buf_(conn, false),
       err_buf_(conn, true),
-      in_(&in_buf_),
       out_(&out_buf_),
       err_(&err_buf_) {}
 

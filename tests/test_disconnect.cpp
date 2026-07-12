@@ -2,7 +2,6 @@
 #include <libssh/libssh.h>
 
 #include <chrono>
-#include <condition_variable>
 #include <cppssh/server.hpp>
 #include <filesystem>
 #include <future>
@@ -20,20 +19,16 @@ TEST_CASE("idle handler unparks when the client disconnects") {
     auto parked = parked_p.get_future();
     auto returned = returned_p.get_future();
 
-    server.handler = [&](cppssh::Session& s) {
-        auto token = s.stop_token();
-        std::mutex m;
-        std::condition_variable_any cv;
-        std::unique_lock lk(m);
-
+    server.handler = [&](cppssh::Session& s) -> cppssh::Task {
         // signal the wait
         parked_p.set_value();
 
-        // block until the stop is requested
-        cv.wait(lk, token, [] { return false; });
+        // park on stdin; the disconnect resumes the read with empty (eof)
+        co_await s.read();
 
         // signal the unpark
         returned_p.set_value();
+        co_return;
     };
 
     // serve the ssh server in a background thread

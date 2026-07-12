@@ -14,9 +14,10 @@ TEST_CASE("public key is accepted and its fingerprint reaches the handler") {
     server.public_key_handler = [](const cppssh::PublicKey&) { return true; };
 
     std::string seen_fp;
-    server.handler = [&](cppssh::Session& s) {
+    server.handler = [&](cppssh::Session& s) -> cppssh::Task {
         if (auto k = s.public_key()) seen_fp = k->fingerprint();
         s.exit(0);
+        co_return;
     };
     server.listen("127.0.0.1:0");
     int port = server.bound_port();
@@ -37,7 +38,10 @@ TEST_CASE("rejected key with keyless disabled cannot connect") {
     cppssh::Server server(keypath.string());
     server.public_key_handler = [](const cppssh::PublicKey&) { return false; };
     server.allow_keyless = false;
-    server.handler = [](cppssh::Session& s) { s.exit(0); };
+    server.handler = [](cppssh::Session& s) -> cppssh::Task {
+        s.exit(0);
+        co_return;
+    };
     server.listen("127.0.0.1:0");
     int port = server.bound_port();
     std::jthread th([&](std::stop_token token) { server.serve(token); });

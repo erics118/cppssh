@@ -10,11 +10,11 @@ TEST_CASE("handler echoes stdin to stdout") {
     test::TempPath keypath{"iokey"};
     cppssh::Server server(keypath.string());
     server.allow_keyless = true;
-    server.handler = [](cppssh::Session& s) {
-        std::string line;
-        std::getline(s.in(), line);
-        s.out() << "got:" << line << "\n";
-        s.out().flush();
+    server.handler = [](cppssh::Session& s) -> cppssh::Task {
+        std::string line = co_await s.read();
+        // strip trailing newline if present
+        if (!line.empty() && line.back() == '\n') line.pop_back();
+        s.println("got:{}", line);
         s.exit(0);
     };
     server.listen("127.0.0.1:0");
@@ -31,11 +31,12 @@ TEST_CASE("large payload round-trips intact") {
     test::TempPath keypath{"bigkey"};
     cppssh::Server server(keypath.string());
     server.allow_keyless = true;
-    server.handler = [](cppssh::Session& s) {
-        // copy all stdin to stdout
-        s.out() << s.in().rdbuf();
-        s.out().flush();
-        s.exit(0);
+    server.handler = [](cppssh::Session& s) -> cppssh::Task {
+        for (;;) {
+            std::string chunk = co_await s.read();
+            if (chunk.empty()) break;  // eof
+            s.out() << chunk;
+        }
     };
     server.listen("127.0.0.1:0");
     int port = server.bound_port();
