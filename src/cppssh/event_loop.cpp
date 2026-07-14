@@ -26,11 +26,9 @@ int cb_wake(socket_t fd, int /*revents*/, void* /*u*/) {
 
 // set a file descriptor to non-blocking mode, throwing on error
 void set_nonblocking(int fd) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
     int flags = ::fcntl(fd, F_GETFL, 0);
     if (flags == -1) throw ssh_error("fcntl(F_GETFL) failed");
 
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
     if (::fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
         throw ssh_error("fcntl(F_SETFL) failed");
     }

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <format>
-#include <istream>
 #include <optional>
 #include <ostream>
 #include <print>

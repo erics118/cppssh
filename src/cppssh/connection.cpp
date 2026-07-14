@@ -5,12 +5,9 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <array>
 #include <cstring>
 #include <limits>
 #include <string_view>
-
-#include "cppssh/error.hpp"
 
 namespace cppssh {
 
