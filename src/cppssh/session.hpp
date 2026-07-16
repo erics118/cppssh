@@ -30,6 +30,12 @@ class Session {
     // co_await the next stdin chunk, empty str means eof
     ReadAwaitable read() { return ReadAwaitable{conn_}; }
 
+    Waker waker() { return Waker{conn_}; }
+
+    // write raw bytes to stdout, as it's faster than out() for bulk payloads
+    // and std::move()s the buffer when possible
+    void write(std::string data) { conn_.queue_out(std::move(data)); }
+
     void exit(int code);
 
     std::ostream& out() { return out_; }

@@ -31,6 +31,16 @@ class Connection {
     // queue bytes for the client's stdout/stderr and wake the pump
     void write_out(const char* data, size_t n, bool is_stderr);
 
+    // queue stdout bytes, moving the buffer in when nothing is pending yet
+    // zero-copy fast path for relays, falls back to append otherwise
+    void queue_out(std::string&& s) {
+        if (out_pending_.empty()) {
+            out_pending_ = std::move(s);
+        } else {
+            out_pending_.append(s);
+        }
+    }
+
     // mark the handler finished with an exit code and wake the pump
     void finish(int code);
 
@@ -56,6 +66,23 @@ class Connection {
     [[nodiscard]] bool has_parked_reader() const { return reader_ != nullptr; }
     std::coroutine_handle<> take_reader() { return std::exchange(reader_, {}); }
 
+    // waiter slot: a coroutine parked via a Notify (parallel to the reader
+    // slot above). park_waiter clears any stale wake so a fresh park starts
+    // unfired; the loop resumes when wake_requested() becomes true
+    void park_waiter(std::coroutine_handle<> h) {
+        waiter_ = h;
+        wake_requested_ = false;
+    }
+    [[nodiscard]] bool has_parked_waiter() const { return waiter_ != nullptr; }
+    std::coroutine_handle<> take_waiter() {
+        wake_requested_ = false;
+        return std::exchange(waiter_, {});
+    }
+
+    // a Notify fire() (value ready) or a client hangup (cancel) requests a wake
+    void request_wake() { wake_requested_ = true; }
+    [[nodiscard]] bool wake_requested() const { return wake_requested_; }
+
     // write queued output to channel, return false on write error
     bool drain_out();
 
@@ -69,7 +96,6 @@ class Connection {
     SessionHandle session_;
     ChannelHandle channel_;
     ssh_channel_callbacks_struct ccb_{};
-    FdHandle wake_r_, wake_w_;
 
     std::string in_buf_;
     bool in_eof_{};
@@ -81,6 +107,8 @@ class Connection {
     int exit_code_{};
 
     std::coroutine_handle<> reader_;
+    std::coroutine_handle<> waiter_;
+    bool wake_requested_ = false;
     std::stop_source stop_;
 };
 
@@ -92,6 +120,18 @@ class ReadAwaitable {
     [[nodiscard]] bool await_ready() const noexcept { return conn_.input_ready(); }
     void await_suspend(std::coroutine_handle<> h) noexcept { conn_.park_reader(h); }
     std::string await_resume() { return conn_.take_input(); }
+
+   private:
+    // NOLINTNEXTLINE(*-avoid-const-or-ref-data-members)
+    Connection& conn_;
+};
+
+class Waker {
+   public:
+    explicit Waker(Connection& conn) : conn_(conn) {}
+
+    void park(std::coroutine_handle<> h) { conn_.park_waiter(h); }
+    void wake() { conn_.request_wake(); }
 
    private:
     // NOLINTNEXTLINE(*-avoid-const-or-ref-data-members)

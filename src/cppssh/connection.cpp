@@ -76,7 +76,8 @@ void Connection::on_eof() { in_eof_ = true; }
 void Connection::on_close() { mark_hangup(); }
 
 void Connection::mark_hangup() {
-    in_eof_ = true;
+    in_eof_ = true;          // resumes a reader-parked handler with eof
+    wake_requested_ = true;  // resumes a Notify-parked handler with a cancel
     // fire stop token so handler can exit
     stop_.request_stop();
 }

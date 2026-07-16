@@ -1,131 +1,104 @@
-#include <condition_variable>
+#include <cppssh/notify.hpp>
 #include <cppssh/server.hpp>
-#include <mutex>
 #include <print>
 #include <ranges>
 #include <string>
 #include <unordered_map>
 
-struct Handler {
-    std::mutex m;
-    std::condition_variable_any cv;
-    // map of topics to waiting subscribers
-    std::unordered_map<std::string, cppssh::Session*> subs;
+// one topic's rendezvous state, touched only on the event loop thread
+struct Topic {
+    cppssh::Session* subscriber = nullptr;
+    cppssh::Notify<cppssh::Session*> attach;  // subscriber -> publisher
+    cppssh::Notify<bool> detach;              // publisher -> subscriber
 };
 
 int main() {
-    Handler handler{};
+    std::unordered_map<std::string, Topic> topics;
 
     cppssh::Server server("./example_host_key");
     server.allow_keyless = true;
-    server.handler = [&handler](cppssh::Session& s) {
+    server.handler = [&topics](cppssh::Session& s) -> cppssh::Task {
         std::vector args =
             s.command() | std::views::split(' ') |
             std::views::transform([](auto r) { return std::string(r.begin(), r.end()); }) |
             std::ranges::to<std::vector>();
 
         if (args.size() < 2) {
-            s.println(
+            s.eprintln(
                 "Usage:"
                 "\n    echo \"msg\" | ssh -p 2223 localhost pub <topic>"
                 "\n    ssh -p 2223 localhost sub <topic>");
             s.exit(1);
-            return;
+            co_return;
         }
 
         std::string command = args[0];
         std::string topic = args[1];
 
         if (command == "pub") {
-            s.println("waiting for subscriber to connect");
+            Topic& t = topics[topic];  // default-creates the entry if absent
+            s.eprintln("waiting for subscriber to connect");
 
-            cppssh::Session* sub;
-
-            {
-                std::unique_lock lk(handler.m);
-
-                // notify all then wait for a subscriber to connect
-                handler.cv.notify_all();
-                bool rv = handler.cv.wait(
-                    lk, s.stop_token(), [&handler, topic] { return handler.subs.contains(topic); });
-
-                if (!rv) {
-                    s.println("publisher exited before subscriber connected");
-                    s.exit(1);
-                    return;
+            // park until a subscriber attaches (buffered if already here);
+            // nullptr means we were cancelled (this client disconnected)
+            cppssh::Session* sub = co_await t.attach.wait(s);
+            if (sub == nullptr) {
+                // drop the empty entry we may have created
+                if (auto it = topics.find(topic);
+                    it != topics.end() && it->second.subscriber == nullptr) {
+                    topics.erase(it);
                 }
-
-                s.println("subscriber connected");
-
-                // grab the subscriber's session pointer
-                sub = handler.subs[topic];
+                s.exit(1);
+                co_return;
             }
 
-            // send data to subscriber
-            std::array<char, 4096> buf{};
+            s.eprintln("subscriber connected");
+
+            // pump publisher stdin to the subscriber's stdout
             for (;;) {
-                // read from publisher stdin
-                s.in().read(buf.data(), buf.size());
-                auto n = s.in().gcount();
+                std::string chunk = co_await s.read();
+                if (chunk.empty()) break;  // publisher eof/disconnect
 
-                // eof
-                if (n == 0) break;
+                // liveness recheck: the subscriber may have left between reads
+                auto it = topics.find(topic);
+                if (it == topics.end() || it->second.subscriber != sub) break;
 
-                {
-                    std::lock_guard lk(handler.m);
-                    auto it = handler.subs.find(topic);
-
-                    // subscriber left
-                    if (it == handler.subs.end() || it->second != sub) break;
-
-                    // write data
-                    sub->out().write(buf.data(), n);
-                }
+                sub->write(std::move(chunk));  // same-thread zero-copy relay
             }
 
-            {
-                std::lock_guard lk(handler.m);
-                auto it = handler.subs.find(topic);
-
-                // subscriber left
-                if (it != handler.subs.end() && it->second == sub) {
-                    handler.subs.erase(it);
-                    handler.cv.notify_all();
-                    s.println("subscriber disconnected");
-                }
+            // tell the subscriber we are done, if it is still attached
+            if (auto it = topics.find(topic); it != topics.end() && it->second.subscriber == sub) {
+                it->second.detach.fire(true);
+                s.eprintln("subscriber disconnected");
             }
 
             s.exit(0);
         } else if (command == "sub") {
-            std::unique_lock lk(handler.m);
-
-            if (handler.subs.contains(topic)) {
-                s.println("topic {} already has a subscriber", topic);
+            Topic& t = topics[topic];
+            if (t.subscriber != nullptr) {
+                s.eprintln("topic {} already has a subscriber", topic);
                 s.exit(1);
-                return;
+                co_return;
             }
 
-            s.println("waiting for publisher to connect");
-            // register the topic and session pointer
-            handler.subs[topic] = &s;
-            handler.cv.notify_all();
+            t.subscriber = &s;
+            s.eprintln("waiting for publisher to connect");
 
-            // wait for stop token or if publisher signals finish (by removing
-            // from map)
-            bool rv = handler.cv.wait(lk, s.stop_token(),
-                                      [&handler, topic] { return !handler.subs.contains(topic); });
+            // hand our session to a waiting or future publisher
+            t.attach.fire(&s);
 
-            // stop token was triggered, so we need to remove sub from map
-            if (!rv) {
-                handler.subs.erase(topic);
-                s.exit(1);
-                return;
-            }
+            // park until the publisher finishes (true) or we are cancelled (false)
+            bool ok = co_await t.detach.wait(s);
 
-            s.exit(0);
+            // the subscriber owns teardown of the topic entry
+            topics.erase(topic);
+            s.exit(ok ? 0 : 1);
         } else {
-            s.println("unknown command: {}", command);
+            s.eprintln("unknown command: {}", command);
+            s.exit(1);
         }
+
+        co_return;
     };
 
     std::println("pubsub server on :2223");

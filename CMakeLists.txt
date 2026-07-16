@@ -41,6 +41,7 @@ if(BUILD_TESTING)
         tests/test_public_key.cpp
         tests/test_session.cpp
         tests/test_task.cpp
+        tests/test_rendezvous.cpp
     )
     target_link_libraries(cppssh-tests PRIVATE
         cppssh-lib
@@ -58,5 +59,5 @@ target_link_libraries(cppssh-echo PRIVATE cppssh-lib cppssh-warnings)
 add_executable(cppssh-kv examples/kv_server.cpp)
 target_link_libraries(cppssh-kv PRIVATE cppssh-lib cppssh-warnings)
 
-# add_executable(cppssh-pipe examples/pipe_server.cpp)
-# target_link_libraries(cppssh-pipe PRIVATE cppssh-lib cppssh-warnings)
+add_executable(cppssh-pipe examples/pipe_server.cpp)
+target_link_libraries(cppssh-pipe PRIVATE cppssh-lib cppssh-warnings)

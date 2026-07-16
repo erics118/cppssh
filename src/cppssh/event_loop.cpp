@@ -120,6 +120,12 @@ void EventLoop::run(std::stop_token token) {
             }
         }
 
+        for (auto& e : active_) {
+            if (e->conn.has_parked_waiter() && e->conn.wake_requested()) {
+                e->conn.take_waiter().resume();
+            }
+        }
+
         // flush queued output; a write failure means the client is gone
         for (auto& e : active_) {
             if (!e->conn.drain_out()) e->conn.mark_hangup();
